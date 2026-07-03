@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Walkie Talkie App</title>
+<style>
+body{font-family:Arial;background:#111;color:white;text-align:center;padding:20px}
+button,textarea{width:90%;max-width:400px;margin:8px;padding:14px;font-size:16px;border-radius:10px}
+button{background:#16a34a;color:white;border:0;font-weight:bold}
+#talk{height:110px;background:#22c55e;font-size:26px}
+textarea{height:90px}
+.small{font-size:14px;color:#aaa}
+</style>
+</head>
+<body>
+
+<h1>📻 Walkie Talkie</h1>
+<p class="small">One person presses “Create Invite.” The other presses “Join Invite.”</p>
+
+<button onclick="createInvite()">Create Invite</button>
+<button onclick="joinInvite()">Join Invite</button>
+
+<textarea id="box" placeholder="Codes appear here. Copy and send to the other phone."></textarea>
+
+<button onclick="pasteAnswer()">Use Answer / Connect</button>
+
+<br><br>
+
+<button id="talk">HOLD TO TALK</button>
+<p id="status">Not connected</p>
+
+<audio id="remoteAudio" autoplay></audio>
+
+<script>
+let pc;
+let localStream;
+let micTrack;
+let dataChannel;
+let mode = "";
+
+const box = document.getElementById("box");
+const statusText = document.getElementById("status");
+const talkBtn = document.getElementById("talk");
+const remoteAudio = document.getElementById("remoteAudio");
+
+async function setup() {
+  localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  micTrack = localStream.getAudioTracks()[0];
+  micTrack.enabled = false;
+
+  pc = new RTCPeerConnection({
+    iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+  });
+
+  pc.addTrack(micTrack, localStream);
+
+  pc.ontrack = e => {
+    remoteAudio.srcObject = e.streams[0];
+  };
+
+  pc.onconnectionstatechange = () => {
+    statusText.textContent = "Connection: " + pc.connectionState;
+  };
+
+  pc.onicecandidate = () => {
+    box.value = JSON.stringify(pc.localDescription);
+  };
+}
+
+async function createInvite() {
+  mode = "creator";
+  await setup();
+
+  dataChannel = pc.createDataChannel("walkie");
+  dataChannel.onopen = () => statusText.textContent = "Connected! Hold to talk.";
+
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+
+  statusText.textContent = "Invite created. Send this code to the other phone.";
+}
+
+async function joinInvite() {
+  mode = "joiner";
+  await setup();
+
+  pc.ondatachannel = e => {
+    dataChannel = e.channel;
+    dataChannel.onopen = () => statusText.textContent = "Connected! Hold to talk.";
+  };
+
+  let invite = prompt("Paste invite code here:");
+  if (!invite) return;
+
+  await pc.setRemoteDescription(JSON.parse(invite));
+
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+
+  statusText.textContent = "Answer created. Send this code back.";
+}
+
+async function pasteAnswer() {
+  if (!pc) {
+    alert("Press Create Invite first.");
+    return;
+  }
+
+  let answer = prompt("Paste answer code here:");
+  if (!answer) return;
+
+  await pc.setRemoteDescription(JSON.parse(answer));
+  statusText.textContent = "Connecting...";
+}
+
+function startTalking() {
+  if (micTrack) {
+    micTrack.enabled = true;
+    talkBtn.textContent = "TALKING...";
+    talkBtn.style.background = "#ef4444";
+  }
+}
+
+function stopTalking() {
+  if (micTrack) {
+    micTrack.enabled = false;
+    talkBtn.textContent = "HOLD TO TALK";
+    talkBtn.style.background = "#22c55e";
+  }
+}
+
+talkBtn.addEventListener("mousedown", startTalking);
+talkBtn.addEventListener("mouseup", stopTalking);
+talkBtn.addEventListener("touchstart", e => {
+  e.preventDefault();
+  startTalking();
+});
+talkBtn.addEventListener("touchend", e => {
+  e.preventDefault();
+  stopTalking();
+});
+</script>
+
+</body>
+</html>
