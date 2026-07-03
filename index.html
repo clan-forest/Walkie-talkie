@@ -2,118 +2,202 @@
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Walkie Talkie App</title>
+<title>Walkie Talkie</title>
 <style>
-body{font-family:Arial;background:#111;color:white;text-align:center;padding:20px}
-button,textarea{width:90%;max-width:400px;margin:8px;padding:14px;font-size:16px;border-radius:10px}
-button{background:#16a34a;color:white;border:0;font-weight:bold}
-#talk{height:110px;background:#22c55e;font-size:26px}
-textarea{height:90px}
-.small{font-size:14px;color:#aaa}
+body{
+  margin:0;
+  font-family:Arial,sans-serif;
+  background:#111;
+  color:white;
+  text-align:center;
+  padding:20px;
+}
+h1{font-size:32px}
+.card{
+  background:#222;
+  padding:15px;
+  border-radius:14px;
+  margin:12px auto;
+  max-width:430px;
+}
+button{
+  width:90%;
+  max-width:390px;
+  padding:15px;
+  margin:8px;
+  border:0;
+  border-radius:12px;
+  font-size:16px;
+  font-weight:bold;
+  background:#2563eb;
+  color:white;
+}
+textarea{
+  width:90%;
+  max-width:390px;
+  height:100px;
+  border-radius:10px;
+  padding:10px;
+}
+#talkBtn{
+  height:120px;
+  font-size:28px;
+  background:#22c55e;
+}
+.small{color:#aaa;font-size:14px}
 </style>
 </head>
+
 <body>
 
 <h1>📻 Walkie Talkie</h1>
-<p class="small">One person presses “Create Invite.” The other presses “Join Invite.”</p>
+<p class="small">Use on two phones. Works best on Safari or Chrome.</p>
 
-<button onclick="createInvite()">Create Invite</button>
-<button onclick="joinInvite()">Join Invite</button>
+<div class="card">
+  <h3>Phone 1</h3>
+  <button onclick="createInvite()">Create Invite Code</button>
+  <button onclick="copyCode()">Copy Code</button>
+</div>
 
-<textarea id="box" placeholder="Codes appear here. Copy and send to the other phone."></textarea>
+<div class="card">
+  <h3>Phone 2</h3>
+  <button onclick="joinInvite()">Join With Invite Code</button>
+  <button onclick="copyCode()">Copy Answer Code</button>
+</div>
 
-<button onclick="pasteAnswer()">Use Answer / Connect</button>
+<div class="card">
+  <h3>Phone 1 Final Step</h3>
+  <button onclick="useAnswer()">Paste Answer Code</button>
+</div>
+
+<textarea id="codeBox" placeholder="Your invite or answer code will appear here"></textarea>
 
 <br><br>
 
-<button id="talk">HOLD TO TALK</button>
-<p id="status">Not connected</p>
+<button id="talkBtn">HOLD TO TALK</button>
 
-<audio id="remoteAudio" autoplay></audio>
+<p id="status">Status: Not connected</p>
+
+<audio id="remoteAudio" autoplay playsinline></audio>
 
 <script>
 let pc;
 let localStream;
 let micTrack;
-let dataChannel;
-let mode = "";
+let codeBox = document.getElementById("codeBox");
+let statusText = document.getElementById("status");
+let talkBtn = document.getElementById("talkBtn");
+let remoteAudio = document.getElementById("remoteAudio");
 
-const box = document.getElementById("box");
-const statusText = document.getElementById("status");
-const talkBtn = document.getElementById("talk");
-const remoteAudio = document.getElementById("remoteAudio");
+async function setupWalkie() {
+  if (pc) return;
 
-async function setup() {
-  localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  micTrack = localStream.getAudioTracks()[0];
-  micTrack.enabled = false;
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio:true });
+    micTrack = localStream.getAudioTracks()[0];
+    micTrack.enabled = false;
 
-  pc = new RTCPeerConnection({
-    iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+    pc = new RTCPeerConnection({
+      iceServers:[
+        { urls:"stun:stun.l.google.com:19302" },
+        { urls:"stun:stun1.l.google.com:19302" }
+      ]
+    });
+
+    pc.addTrack(micTrack, localStream);
+
+    pc.ontrack = function(event) {
+      remoteAudio.srcObject = event.streams[0];
+      remoteAudio.play().catch(()=>{});
+    };
+
+    pc.onconnectionstatechange = function() {
+      statusText.textContent = "Status: " + pc.connectionState;
+      if (pc.connectionState === "connected") {
+        statusText.textContent = "Status: Connected! Hold button to talk.";
+      }
+    };
+
+  } catch (err) {
+    alert("Microphone permission is needed. Check Safari settings.");
+    statusText.textContent = "Status: Microphone blocked";
+  }
+}
+
+function waitForIceComplete() {
+  return new Promise(resolve => {
+    if (pc.iceGatheringState === "complete") {
+      resolve();
+    } else {
+      pc.onicegatheringstatechange = () => {
+        if (pc.iceGatheringState === "complete") {
+          resolve();
+        }
+      };
+    }
   });
-
-  pc.addTrack(micTrack, localStream);
-
-  pc.ontrack = e => {
-    remoteAudio.srcObject = e.streams[0];
-  };
-
-  pc.onconnectionstatechange = () => {
-    statusText.textContent = "Connection: " + pc.connectionState;
-  };
-
-  pc.onicecandidate = () => {
-    box.value = JSON.stringify(pc.localDescription);
-  };
 }
 
 async function createInvite() {
-  mode = "creator";
-  await setup();
+  await setupWalkie();
 
-  dataChannel = pc.createDataChannel("walkie");
-  dataChannel.onopen = () => statusText.textContent = "Connected! Hold to talk.";
-
-  const offer = await pc.createOffer();
+  let offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
 
-  statusText.textContent = "Invite created. Send this code to the other phone.";
+  statusText.textContent = "Status: Creating invite code...";
+  await waitForIceComplete();
+
+  codeBox.value = JSON.stringify(pc.localDescription);
+  statusText.textContent = "Status: Invite ready. Copy it to Phone 2.";
 }
 
 async function joinInvite() {
-  mode = "joiner";
-  await setup();
+  await setupWalkie();
 
-  pc.ondatachannel = e => {
-    dataChannel = e.channel;
-    dataChannel.onopen = () => statusText.textContent = "Connected! Hold to talk.";
-  };
-
-  let invite = prompt("Paste invite code here:");
+  let invite = prompt("Paste Phone 1 invite code:");
   if (!invite) return;
 
-  await pc.setRemoteDescription(JSON.parse(invite));
+  try {
+    await pc.setRemoteDescription(JSON.parse(invite));
 
-  const answer = await pc.createAnswer();
-  await pc.setLocalDescription(answer);
+    let answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
 
-  statusText.textContent = "Answer created. Send this code back.";
+    statusText.textContent = "Status: Creating answer code...";
+    await waitForIceComplete();
+
+    codeBox.value = JSON.stringify(pc.localDescription);
+    statusText.textContent = "Status: Answer ready. Copy it back to Phone 1.";
+  } catch (err) {
+    alert("That invite code did not work. Copy the full code.");
+  }
 }
 
-async function pasteAnswer() {
+async function useAnswer() {
   if (!pc) {
-    alert("Press Create Invite first.");
+    alert("Phone 1 must press Create Invite first.");
     return;
   }
 
-  let answer = prompt("Paste answer code here:");
+  let answer = prompt("Paste Phone 2 answer code:");
   if (!answer) return;
 
-  await pc.setRemoteDescription(JSON.parse(answer));
-  statusText.textContent = "Connecting...";
+  try {
+    await pc.setRemoteDescription(JSON.parse(answer));
+    statusText.textContent = "Status: Connecting...";
+  } catch (err) {
+    alert("That answer code did not work. Copy the full code.");
+  }
 }
 
-function startTalking() {
+function copyCode() {
+  codeBox.select();
+  codeBox.setSelectionRange(0, 999999);
+  document.execCommand("copy");
+  alert("Code copied!");
+}
+
+function startTalk() {
   if (micTrack) {
     micTrack.enabled = true;
     talkBtn.textContent = "TALKING...";
@@ -121,7 +205,7 @@ function startTalking() {
   }
 }
 
-function stopTalking() {
+function stopTalk() {
   if (micTrack) {
     micTrack.enabled = false;
     talkBtn.textContent = "HOLD TO TALK";
@@ -129,15 +213,17 @@ function stopTalking() {
   }
 }
 
-talkBtn.addEventListener("mousedown", startTalking);
-talkBtn.addEventListener("mouseup", stopTalking);
-talkBtn.addEventListener("touchstart", e => {
+talkBtn.addEventListener("mousedown", startTalk);
+talkBtn.addEventListener("mouseup", stopTalk);
+
+talkBtn.addEventListener("touchstart", function(e){
   e.preventDefault();
-  startTalking();
+  startTalk();
 });
-talkBtn.addEventListener("touchend", e => {
+
+talkBtn.addEventListener("touchend", function(e){
   e.preventDefault();
-  stopTalking();
+  stopTalk();
 });
 </script>
 
